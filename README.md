@@ -10,6 +10,8 @@
 
 This repository is the official, community-driven catalog and build pipeline for **AutaKimi** extensions, scraping engines, and automation plugins. It allows the core [AutaKimi application](https://github.com/anasx07/AutaKimi) to maintain a lean, neutral "empty shell" architecture while delivering dynamic, fast, and multi-language content discovery.
 
+[![Browse Extensions by Language](https://img.shields.io/badge/📚_Browse_All_Extensions-Organized_by_Language-7c3aed?style=for-the-badge)](./EXTENSIONS.md)
+
 ---
 
 ## 📖 Quick Start: Adding Extensions to AutaKimi
