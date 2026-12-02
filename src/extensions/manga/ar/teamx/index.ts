@@ -7,7 +7,7 @@ export class TeamX extends MadaraSource {
     super(
       'ma.autakimi.extension.ar.teamx',
       'Team X',
-      '0.0.1',
+      '0.0.2',
       'https://olympustaff.com',
       'ar',
       'ma.autakimi.extension.ar.teamx',
@@ -15,49 +15,151 @@ export class TeamX extends MadaraSource {
     )
   }
 
+  private normalizeUrl(url?: string): string {
+    if (!url) return ''
+    const trimmed = url.trim()
+    if (!trimmed) return ''
+    if (trimmed.startsWith('//')) return `https:${trimmed}`
+    if (trimmed.startsWith('/')) return `${this.baseUrl}${trimmed}`
+    return trimmed
+  }
+
+  private mapArabicStatus(raw: string): string {
+    const s = raw.trim()
+    if (!s) return 'Ongoing'
+    if (s.includes('مكتمل')) return 'Completed'
+    if (s.includes('متوقف')) return 'On Hiatus'
+    if (s.includes('متروك')) return 'Dropped'
+    if (s.includes('مستمر')) return 'Ongoing'
+    return s
+  }
+
+  private hasPaginationNext($: cheerio.CheerioAPI, page: number): boolean {
+    if ($('.pagination .page-link[rel="next"], .pagination a[rel="next"]').length > 0) {
+      return true
+    }
+    return $(`.pagination a[href*="page=${page + 1}"]`).length > 0
+  }
+
   async fetchPopular(page: number): Promise<MangaPage> {
-    const url = `${this.baseUrl}/series?page=${page}`
-    return this.parseOlympusMangaList(url)
+    if (page === 1) {
+      const html = await this.fetchHtml(`${this.baseUrl}/`)
+      if (html) {
+        const $ = cheerio.load(html)
+        const manga: Manga[] = []
+        const seen = new Set<string>()
+
+        $('.popular-manga .entry-box').each((_, el) => {
+          const linkEl = $(el).find('a').first()
+          const url = this.normalizeUrl(linkEl.attr('href'))
+          if (!url || seen.has(url)) return
+          seen.add(url)
+
+          const title =
+            $(el).find('.entry-title a').text().trim() ||
+            $(el).find('img').attr('alt')?.trim() ||
+            ''
+          const img = $(el).find('img').first()
+          const coverUrl = this.normalizeUrl(img.attr('src') || img.attr('data-src'))
+
+          if (title) {
+            manga.push({
+              id: url,
+              title,
+              coverUrl,
+              url,
+              status: 'Ongoing',
+              author: '',
+              artist: '',
+              description: '',
+              genres: []
+            })
+          }
+        })
+
+        if (manga.length > 0) {
+          return { manga, hasNextPage: true }
+        }
+      }
+    }
+
+    const seriesPage = page > 1 ? page - 1 : 1
+    return this.parseOlympusMangaList(`${this.baseUrl}/series?page=${seriesPage}`, seriesPage)
   }
 
   async fetchLatest(page: number): Promise<MangaPage> {
-    const url = `${this.baseUrl}/series?page=${page}`
-    return this.parseOlympusMangaList(url)
+    const html = await this.fetchHtml(`${this.baseUrl}/?page=${page}`)
+    if (html) {
+      const $ = cheerio.load(html)
+      const manga: Manga[] = []
+      const seen = new Set<string>()
+
+      $('.post-body .box .uta').each((_, el) => {
+        const linkEl = $(el).find('.imgu a, .info a').first()
+        const url = this.normalizeUrl(linkEl.attr('href'))
+        if (!url || seen.has(url)) return
+        seen.add(url)
+
+        const title =
+          $(el).find('.info h3').text().trim() || $(el).find('img').attr('alt')?.trim() || ''
+        const img = $(el).find('.imgu img, img').first()
+        const coverUrl = this.normalizeUrl(img.attr('src') || img.attr('data-src'))
+
+        if (title) {
+          manga.push({
+            id: url,
+            title,
+            coverUrl,
+            url,
+            status: 'Ongoing',
+            author: '',
+            artist: '',
+            description: '',
+            genres: []
+          })
+        }
+      })
+
+      if (manga.length > 0) {
+        return { manga, hasNextPage: this.hasPaginationNext($, page) }
+      }
+    }
+
+    return this.parseOlympusMangaList(`${this.baseUrl}/series?page=${page}`, page)
   }
 
   async searchManga(query: string, page: number): Promise<MangaPage> {
-    const url = query
-      ? `${this.baseUrl}/series?search=${encodeURIComponent(query)}&page=${page}`
-      : `${this.baseUrl}/series?page=${page}`
-    return this.parseOlympusMangaList(url)
-  }
+    const trimmed = query.trim()
+    if (!trimmed) {
+      return this.fetchPopular(page)
+    }
 
-  private async parseOlympusMangaList(url: string): Promise<MangaPage> {
+    const url = `${this.baseUrl}/search?keyword=${encodeURIComponent(trimmed)}&page=${page}`
     const html = await this.fetchHtml(url)
     if (!html) return { manga: [], hasNextPage: false }
 
     const $ = cheerio.load(html)
     const manga: Manga[] = []
+    const seen = new Set<string>()
 
-    $('.bsx').each((_, el) => {
-      const a = $(el).find('a')
-      const link = a.attr('href')
-      if (link) {
-        const id = link.trim()
-        const title = a.find('.tt').text().trim() || a.attr('title') || ''
-        const cover = $(el).find('img').attr('src') || ''
-        const statusStr = $(el).find('.status').text().trim() || 'Ongoing'
+    $('a.tx-card').each((_, el) => {
+      const link = this.normalizeUrl($(el).attr('href'))
+      if (!link || seen.has(link)) return
+      seen.add(link)
 
-        let status = 'Ongoing'
-        if (statusStr.includes('مكتمل')) status = 'Completed'
-        else if (statusStr.includes('متوقف')) status = 'On Hiatus'
+      const title =
+        $(el).find('.tx-card-title').text().trim() || $(el).find('img').attr('alt')?.trim() || ''
+      const img = $(el).find('.tx-card-poster img, img').first()
+      const coverUrl = this.normalizeUrl(img.attr('src') || img.attr('data-src'))
+      const typeStr = $(el).find('.tx-type').text().trim()
 
+      if (title) {
         manga.push({
-          id,
+          id: link,
           title,
-          coverUrl: cover,
-          url: id,
-          status,
+          coverUrl,
+          url: link,
+          status: typeStr || 'Ongoing',
           author: '',
           artist: '',
           description: '',
@@ -66,114 +168,163 @@ export class TeamX extends MadaraSource {
       }
     })
 
-    const hasNextPage =
-      $('.pagination .page-link[rel="next"]').length > 0 ||
-      $('.pagination .disabled:contains("»")').length === 0
+    if (manga.length > 0) {
+      return { manga, hasNextPage: this.hasPaginationNext($, page) }
+    }
 
-    return { manga, hasNextPage }
+    return this.parseOlympusMangaList(url, page, html)
   }
 
-  async fetchMangaDetails(manga: Manga): Promise<Manga> {
-    const html = await this.fetchHtml(manga.url || '')
-    if (!html) throw new Error(`[TeamX] Failed to fetch details for ${manga.url}`)
+  private async parseOlympusMangaList(
+    url: string,
+    page: number = 1,
+    preloadedHtml?: string
+  ): Promise<MangaPage> {
+    const html = preloadedHtml ?? (await this.fetchHtml(url))
+    if (!html) return { manga: [], hasNextPage: false }
 
     const $ = cheerio.load(html)
+    const manga: Manga[] = []
+    const seen = new Set<string>()
 
-    // Find highest rez cover in the post
-    let coverUrl = manga.coverUrl
-    $('img').each((_, el) => {
-      const src = $(el).attr('src')
-      if (src && src.includes('images/manga') && !coverUrl) {
-        coverUrl = src
+    $('.bsx').each((_, el) => {
+      const a = $(el).find('a').first()
+      const link = this.normalizeUrl(a.attr('href'))
+      if (link && !seen.has(link)) {
+        seen.add(link)
+        const title = a.find('.tt').text().trim() || a.attr('title')?.trim() || ''
+        const img = $(el).find('img').first()
+        const cover = this.normalizeUrl(img.attr('src') || img.attr('data-src'))
+        const statusStr = $(el).find('.status').text().trim() || 'Ongoing'
+
+        manga.push({
+          id: link,
+          title,
+          coverUrl: cover,
+          url: link,
+          status: this.mapArabicStatus(statusStr),
+          author: '',
+          artist: '',
+          description: '',
+          genres: []
+        })
       }
     })
 
+    return { manga, hasNextPage: this.hasPaginationNext($, page) }
+  }
+
+  async fetchMangaDetails(manga: Manga): Promise<Manga> {
+    const targetUrl = manga.url || manga.id
+    const html = await this.fetchHtml(targetUrl)
+    if (!html) throw new Error(`[TeamX] Failed to fetch details for ${targetUrl}`)
+
+    const $ = cheerio.load(html)
+
+    const title = $('h1').first().text().replace(/\s+/g, ' ').trim() || manga.title
+
+    const coverUrl =
+      this.normalizeUrl($('img[alt="Manga Image"]').first().attr('src')) ||
+      this.normalizeUrl($('meta[property="og:image"]').attr('content')) ||
+      this.normalizeUrl($('img[src*="images/manga"]').first().attr('src')) ||
+      manga.coverUrl
+
     const description =
-      $('.manga-excerpt').text().trim() ||
-      $('.review-content').text().trim() ||
-      $('.mt-5.text-gray-400').text().trim() ||
-      $('.description-content').text().trim() ||
-      $('.mb-6 p').text().trim() ||
-      $('.prose').text().trim() ||
-      $('#synopsis').text().trim() ||
+      $('.review-content p').text().replace(/\s+/g, ' ').trim() ||
+      $('.review-content').text().replace(/\s+/g, ' ').trim() ||
+      $('.manga-excerpt').text().replace(/\s+/g, ' ').trim() ||
+      $('.description-content').text().replace(/\s+/g, ' ').trim() ||
+      $('#synopsis').text().replace(/\s+/g, ' ').trim() ||
+      manga.description ||
       ''
 
     const genres: string[] = []
-    $('a[href*="/genres/"]').each((_, el) => {
-      const g = $(el).text().trim()
+    $('a[href*="genre="], a[href*="/genres/"]').each((_, el) => {
+      const g = $(el).text().replace(/\s+/g, ' ').trim()
       if (g && !genres.includes(g)) genres.push(g)
     })
 
     let author = ''
     let artist = ''
+    let status = manga.status || 'Ongoing'
 
-    // Attempt to find metadata by searching for Arabic labels
-    $('div, span, p').each((_, el) => {
-      const t = $(el).text()
-      if (t.includes('المؤلف:')) {
-        author = $(el).parent().find('a, span').last().text().trim()
-      }
-      if (t.includes('الرسام:')) {
-        artist = $(el).parent().find('a, span').last().text().trim()
+    $('.full-list-info').each((_, el) => {
+      const smalls = $(el).find('small')
+      const label = smalls.first().text().trim()
+      const value = smalls.eq(1).text().replace(/\s+/g, ' ').trim()
+      if (!label || !value) return
+
+      if (label.includes('المؤلف') && value !== 'غير معروف') {
+        author = value
+      } else if (label.includes('الرسام') && value !== 'غير معروف') {
+        artist = value
+      } else if (label.includes('الحالة')) {
+        status = this.mapArabicStatus(value)
       }
     })
 
     return {
       ...manga,
-      coverUrl: coverUrl || manga.coverUrl,
+      title,
+      coverUrl,
       description,
       genres,
-      author: author || undefined,
-      artist: artist || author || undefined
+      status,
+      author: author || manga.author || undefined,
+      artist: artist || author || manga.artist || undefined
     }
   }
 
-  async fetchChapters(mangaUrl: string): Promise<Chapter[]> {
-    const html = await this.fetchHtml(mangaUrl)
-    if (!html) throw new Error(`[TeamX] Failed to fetch chapters for ${mangaUrl}`)
-
-    const $ = cheerio.load(html)
+  private parseChaptersFromHtml($: cheerio.CheerioAPI, mangaUrl: string): Chapter[] {
     const chapters: Chapter[] = []
 
     $('.enhanced-chapters-grid .chapter-card').each((i, el) => {
       const $a = $(el).find('a.chapter-link')
-      const href = $a.attr('href')
-      if (href) {
-        const numStr = $(el).find('.chapter-number').text().trim().match(/\d+/)?.[0] || '0'
-        let title = $(el).find('.chapter-number').text().trim()
-        const sub = $(el).find('.chapter-title').text().trim()
-        if (sub) {
-          title += ` - ${sub}`
-        }
+      const href = this.normalizeUrl($a.attr('href'))
+      if (!href) return
 
-        const dateStr = $(el).find('.chapter-date').text().trim()
+      const numAttr = $(el).attr('data-number') || ''
+      const numText = $(el).find('.chapter-number').text().trim()
+      const numMatch = (numAttr || numText).match(/[\d.]+/)
+      const number = numMatch ? parseFloat(numMatch[0]) : i + 1
 
-        chapters.push({
-          id: href,
-          title: title || `Chapter ${numStr}`,
-          url: href,
-          number: parseFloat(numStr) || i + 1,
-          date: dateStr
-        })
+      let title = numText || `الفصل ${number}`
+      const sub = $(el).find('.chapter-title').text().trim()
+      if (sub && sub !== title) {
+        title += ` - ${sub}`
       }
+
+      const dateStr = $(el).find('.chapter-date').text().trim() || undefined
+
+      chapters.push({
+        id: href,
+        title: title || `Chapter ${number}`,
+        url: href,
+        number,
+        date: dateStr
+      })
     })
 
     // Fallback if they change to standard list
     if (chapters.length === 0) {
       $('a[href*="/chapter/"], a[href*="/series/"]').each((i, el) => {
-        const href = $(el).attr('href')
+        const href = this.normalizeUrl($(el).attr('href'))
         if (
           href &&
           href !== mangaUrl &&
           $(el).text().trim().length < 100 &&
           href.split('/').length > 5
         ) {
-          const numStr = $(el).text().trim().match(/\d+/)?.[0] || '0'
+          const numMatch = $(el)
+            .text()
+            .trim()
+            .match(/[\d.]+/)
+          const number = numMatch ? parseFloat(numMatch[0]) : i + 1
           chapters.push({
             id: href,
-            title: $(el).text().trim() || `Chapter ${numStr}`,
+            title: $(el).text().trim() || `Chapter ${number}`,
             url: href,
-            number: parseFloat(numStr) || i + 1
+            number
           })
         }
       })
@@ -182,29 +333,90 @@ export class TeamX extends MadaraSource {
     return chapters
   }
 
+  async fetchChapters(mangaUrl: string): Promise<Chapter[]> {
+    const html = await this.fetchHtml(mangaUrl)
+    if (!html) throw new Error(`[TeamX] Failed to fetch chapters for ${mangaUrl}`)
+
+    const $ = cheerio.load(html)
+    const allChapters: Chapter[] = []
+    const seen = new Set<string>()
+
+    const addChapters = (list: Chapter[]) => {
+      for (const ch of list) {
+        if (!seen.has(ch.url)) {
+          seen.add(ch.url)
+          allChapters.push(ch)
+        }
+      }
+    }
+
+    addChapters(this.parseChaptersFromHtml($, mangaUrl))
+
+    // Check for paginated chapter lists (cap at 10 pages to keep latency bounded)
+    let maxPage = 1
+    $('.pagination a[href*="page="]').each((_, el) => {
+      const href = $(el).attr('href') || ''
+      const m = href.match(/[?&]page=(\d+)/)
+      if (m) {
+        const p = parseInt(m[1], 10)
+        if (p > maxPage) maxPage = p
+      }
+    })
+
+    const pagesToFetch = Math.min(maxPage, 10)
+    if (pagesToFetch > 1) {
+      const separator = mangaUrl.includes('?') ? '&' : '?'
+      const batchSize = 5
+      for (let start = 2; start <= pagesToFetch; start += batchSize) {
+        const batch: number[] = []
+        for (let p = start; p < start + batchSize && p <= pagesToFetch; p++) {
+          batch.push(p)
+        }
+        const results = await Promise.all(
+          batch.map(async (p) => {
+            const pageHtml = await this.fetchHtml(`${mangaUrl}${separator}page=${p}`, {
+              silent: true
+            })
+            if (!pageHtml) return []
+            return this.parseChaptersFromHtml(cheerio.load(pageHtml), mangaUrl)
+          })
+        )
+        for (const list of results) addChapters(list)
+      }
+    }
+
+    return allChapters.sort((a, b) => b.number - a.number)
+  }
+
   async fetchPages(chapterUrl: string): Promise<string[]> {
     const html = await this.fetchHtml(chapterUrl)
     if (!html) throw new Error(`[TeamX] Failed to fetch pages for ${chapterUrl}`)
 
     const $ = cheerio.load(html)
     const pages: string[] = []
+    const seen = new Set<string>()
 
     $('.manga-chapter-img').each((_, el) => {
-      const src = $(el).attr('src') || $(el).attr('data-src') || $(el).attr('data-lazy-src')
-      if (src) {
-        pages.push(src.trim())
+      const src = this.normalizeUrl(
+        $(el).attr('src') || $(el).attr('data-src') || $(el).attr('data-lazy-src')
+      )
+      if (src && !seen.has(src)) {
+        seen.add(src)
+        pages.push(src)
       }
     })
 
     // Fallback if class changes
     if (pages.length === 0) {
       $('img').each((_, el) => {
-        const src = $(el).attr('src')
+        const src = this.normalizeUrl($(el).attr('src') || $(el).attr('data-src'))
         if (
           src &&
+          !seen.has(src) &&
           (src.includes('uploads/manga') || src.includes('chapter') || src.includes('pages/'))
         ) {
-          pages.push(src.trim())
+          seen.add(src)
+          pages.push(src)
         }
       })
     }
@@ -214,18 +426,20 @@ export class TeamX extends MadaraSource {
 }
 
 export const config = {
-  "name": "Team X",
-  "pkg": "ma.autakimi.extension.ar.teamx",
-  "lang": "ar",
-  "version": "0.0.1",
-  "nsfw": 0,
-  "sources": [
+  name: 'Team X',
+  pkg: 'ma.autakimi.extension.ar.teamx',
+  lang: 'ar',
+  version: '0.0.2',
+  status: 'supported',
+  isFullySupported: true,
+  nsfw: 0,
+  sources: [
     {
-      "name": "Team X",
-      "lang": "ar",
-      "id": "4110737012647435874",
-      "baseUrl": "https://olympustaff.com"
+      name: 'Team X',
+      lang: 'ar',
+      id: '4110737012647435874',
+      baseUrl: 'https://olympustaff.com'
     }
   ],
-  "baseClass": "Native"
-};
+  baseClass: 'Native'
+}

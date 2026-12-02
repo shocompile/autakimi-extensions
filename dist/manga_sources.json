@@ -1494,7 +1494,8 @@
       "icon": "autakimi-cache://local-icon/ma.autakimi.extension.ar.teamx.png",
       "nsfw": false,
       "language": "ar",
-      "isFullySupported": false
+      "status": "supported",
+      "isFullySupported": true
     },
     {
       "id": "ma.autakimi.extension.ar.waveteamy",

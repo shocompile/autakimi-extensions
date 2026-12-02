@@ -106,7 +106,7 @@ Complete list of all **AutaKimi** Anime and Manga extensions, organized by langu
 | Scans 4u | `ma.autakimi.extension.ar.scans4u` | 0.0.1 | ✅ Supported | No | https://4uscans.com |
 | Shqqaa Manga | `ma.autakimi.extension.ar.shqqaa` | 0.0.1 | ✅ Supported | No | https://www.shqqaa.com |
 | StellarSaber | `ma.autakimi.extension.ar.stellarsaber` | 0.0.1 | ✅ Supported | No | https://stellarsaber.pro |
-| Team X | `ma.autakimi.extension.ar.teamx` | 0.0.1 | ✅ Supported | No | https://olympustaff.com |
+| Team X | `ma.autakimi.extension.ar.teamx` | 0.0.2 | ✅ Supported | No | https://olympustaff.com |
 | WaveTeamy | `ma.autakimi.extension.ar.waveteamy` | 0.0.1 | ✅ Supported | No | https://waveteamy.com |
 | XSano Manga | `ma.autakimi.extension.ar.xsanomanga` | 0.0.1 | ✅ Supported | No | https://www.xsano-manga.com |
 | Yokai | `ma.autakimi.extension.ar.yokai` | 0.0.1 | ✅ Supported | No | https://yokai-team.blogspot.com |

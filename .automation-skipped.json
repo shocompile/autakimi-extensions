@@ -1,0 +1,8 @@
+[
+  {
+    "pkg": "ma.autakimi.extension.ar.witanime",
+    "name": "WitAnime",
+    "reason": "Cloudflare anti-bot challenge (HTTP 403 cf-mitigated: challenge) on https://witanime.site and https://www.witanime.com",
+    "timestamp": "2026-12-02T06:08:00Z"
+  }
+]
