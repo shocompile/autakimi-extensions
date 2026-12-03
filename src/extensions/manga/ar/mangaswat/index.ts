@@ -4,15 +4,11 @@ export class MangaSwat implements ISourceAdapter {
   public id = 'ma.autakimi.extension.ar.mangaswat'
   public name = 'MangaSwat'
   public mediaType: 'manga' | 'anime' = 'manga'
-  public version = '0.0.1'
+  public version = '0.0.2'
   public theme = 'custom-api'
-  public baseUrl = 'https://meshmanga.com'
+  public baseUrl = 'https://appswat.com'
   public get apiUrl() {
-    // If domain is overridden from the default meshmanga, assume API also moved
-    if (this.baseUrl !== 'https://meshmanga.com') {
-      return `${this.baseUrl}/v2/api/v2`
-    }
-    return 'https://appswat.com/v2/api/v2'
+    return `${this.baseUrl.replace(/\/$/, '')}/v2/api/v2`
   }
   public lang = 'ar'
   public icon = 'ma.autakimi.extension.ar.mangaswat'
@@ -23,16 +19,17 @@ export class MangaSwat implements ISourceAdapter {
     const headers: Record<string, string> = {
       'User-Agent': 'ktor-client',
       Accept: 'application/json, text/plain, */*',
+      'Accept-Language': 'ar,en;q=0.9',
       Origin: this.baseUrl,
       Referer: `${this.baseUrl}/`
     }
 
-    const resRes = await fetch(url, { headers })
-    if (!resRes.ok) {
-      console.warn(`[MangaSwat] API Error: ${resRes.status} for ${url}`)
+    const res = await fetch(url, { headers })
+    if (!res.ok) {
+      console.warn(`[MangaSwat] API Error: ${res.status} for ${url}`)
       return null
     }
-    const resText = await resRes.text()
+    const resText = await res.text()
 
     try {
       return JSON.parse(resText)
@@ -42,60 +39,74 @@ export class MangaSwat implements ISourceAdapter {
     }
   }
 
-  private extractName(val: any) {
+  private extractName(val: any): string {
     if (!val) return ''
     if (typeof val === 'object') return val.name || val.title || ''
     return String(val)
   }
 
-  async fetchPopular(page: number): Promise<MangaPage> {
-    const data = await this.fetchApi(`/chapters/?order_by=-views_count&page_size=40&page=${page}`)
-    if (!data || !data.results) return { manga: [], hasNextPage: false }
-
-    const seen = new Set<string>()
-    const manga: Manga[] = []
-
-    for (const item of data.results) {
-      const s = item.serie
-      if (s && !seen.has(String(s.id))) {
-        seen.add(String(s.id))
-        const statStr = this.extractName(s.status) || 'Ongoing'
-        const dateStr = item.created_at_humanized || ''
-
-        manga.push({
-          id: String(s.id),
-          title: s.title,
-          coverUrl: s.poster?.medium || s.poster?.thumbnail,
-          url: `${this.baseUrl}/series/${s.id}`,
-          status: dateStr ? `${statStr} • ${dateStr}` : statStr
-        })
-      }
+  private normalizeStatus(raw: any): string {
+    const extracted = this.extractName(raw).trim()
+    if (!extracted) return 'Ongoing'
+    const lower = extracted.toLowerCase()
+    if (extracted.includes('مستمر') || lower === 'ongoing') return 'Ongoing'
+    if (extracted.includes('مكتمل') || lower === 'completed') return 'Completed'
+    if (extracted.includes('متوقف') || lower === 'hiatus' || lower === 'on hiatus') {
+      return 'On Hiatus'
     }
+    if (extracted.includes('متروك') || lower === 'dropped' || lower === 'cancelled') {
+      return 'Dropped'
+    }
+    if (extracted.includes('قادم') || lower === 'upcoming') return 'Upcoming'
+    return extracted
+  }
+
+  private normalizeImageUrl(url?: string): string {
+    if (!url) return ''
+    const trimmed = url.trim()
+    if (!trimmed) return ''
+    if (trimmed.startsWith('//')) return `https:${trimmed}`
+    if (trimmed.startsWith('/')) return `${this.baseUrl.replace(/\/$/, '')}${trimmed}`
+    return trimmed
+  }
+
+  private mapSeriesToManga(series: any, extraStatus?: string): Manga {
+    const baseStatus = this.normalizeStatus(series.status)
+    return {
+      id: String(series.id),
+      title: series.title,
+      coverUrl: this.normalizeImageUrl(series.poster?.medium || series.poster?.thumbnail),
+      url: `${this.baseUrl.replace(/\/$/, '')}/series/${series.id}`,
+      status: extraStatus ? `${baseStatus} • ${extraStatus}` : baseStatus,
+      genres: Array.isArray(series.genres)
+        ? series.genres.map((g: any) => this.extractName(g)).filter(Boolean)
+        : []
+    }
+  }
+
+  async fetchPopular(page: number): Promise<MangaPage> {
+    const data = await this.fetchApi(`/series/?order_by=-views_count&page_size=20&page=${page}`)
+    if (!data || !Array.isArray(data.results)) return { manga: [], hasNextPage: false }
+
+    const manga: Manga[] = data.results
+      .filter((s: any) => s && s.id && s.title)
+      .map((s: any) => this.mapSeriesToManga(s))
 
     return { manga, hasNextPage: !!data.next }
   }
 
   async fetchLatest(page: number): Promise<MangaPage> {
     const data = await this.fetchApi(`/chapters/?order_by=-created_at&page_size=40&page=${page}`)
-    if (!data || !data.results) return { manga: [], hasNextPage: false }
+    if (!data || !Array.isArray(data.results)) return { manga: [], hasNextPage: false }
 
     const seen = new Set<string>()
     const manga: Manga[] = []
 
     for (const item of data.results) {
       const s = item.serie
-      if (s && !seen.has(String(s.id))) {
+      if (s && s.id && !seen.has(String(s.id))) {
         seen.add(String(s.id))
-        const statStr = this.extractName(s.status) || 'Ongoing'
-        const dateStr = item.created_at_humanized || ''
-
-        manga.push({
-          id: String(s.id),
-          title: s.title,
-          coverUrl: s.poster?.medium || s.poster?.thumbnail,
-          url: `${this.baseUrl}/series/${s.id}`,
-          status: dateStr ? `${statStr} • ${dateStr}` : statStr
-        })
+        manga.push(this.mapSeriesToManga(s, item.created_at_humanized || ''))
       }
     }
 
@@ -103,101 +114,139 @@ export class MangaSwat implements ISourceAdapter {
   }
 
   async searchManga(query: string, page: number): Promise<MangaPage> {
-    const data = await this.fetchApi(`/series/?search=${encodeURIComponent(query)}&page=${page}`)
-    if (!data || !data.results) return { manga: [], hasNextPage: false }
+    const trimmed = (query || '').trim()
+    if (!trimmed) return this.fetchPopular(page)
 
-    const mangaPromises = data.results.map(async (item: any) => {
-      const chaptersData = await this.fetchApi(`/chapters/?serie=${item.id}&page_size=1`)
-      const latestChapter = chaptersData?.results?.[0]
-      const dateStr = latestChapter?.created_at_humanized || ''
-      const statStr = this.extractName(item.status) || 'Unknown'
+    const data = await this.fetchApi(
+      `/series/?search=${encodeURIComponent(trimmed)}&page_size=20&page=${page}`
+    )
+    if (!data || !Array.isArray(data.results)) return { manga: [], hasNextPage: false }
 
-      return {
-        id: String(item.id),
-        title: item.title,
-        coverUrl: item.poster?.medium || item.poster?.thumbnail,
-        url: `${this.baseUrl}/series/${item.slug}`,
-        status: dateStr ? `${statStr} • ${dateStr}` : statStr
-      }
-    })
+    const manga: Manga[] = data.results
+      .filter((item: any) => item && item.id && item.title)
+      .map((item: any) => this.mapSeriesToManga(item))
 
-    const manga = await Promise.all(mangaPromises)
     return { manga, hasNextPage: !!data.next }
   }
 
+  private async resolveSeriesId(idOrUrl: string): Promise<string | null> {
+    const raw = (idOrUrl || '').trim()
+    if (!raw) return null
+    if (/^\d+$/.test(raw)) return raw
+
+    const lastSegment = raw.split('/').filter(Boolean).pop()
+    if (!lastSegment) return null
+    if (/^\d+$/.test(lastSegment)) return lastSegment
+
+    const searchTerms = lastSegment.replace(/-/g, ' ').trim()
+    const seriesData = await this.fetchApi(
+      `/series/?search=${encodeURIComponent(searchTerms)}&page_size=20`
+    )
+    const results: any[] = Array.isArray(seriesData?.results) ? seriesData.results : []
+    const exactMatch = results.find((item) => item?.slug === lastSegment)
+    const series = exactMatch || (results.length === 1 ? results[0] : null)
+    return series?.id ? String(series.id) : null
+  }
+
   async fetchMangaDetails(manga: Manga): Promise<Manga> {
-    const id = /^\d+$/.test(manga.id)
-      ? manga.id
-      : (manga.url || '').split('/').filter(Boolean).pop()
-    const data = await this.fetchApi(`/series/${id}/`)
-    if (!data) return manga
+    const target = manga.id && /^\d+$/.test(manga.id) ? manga.id : manga.url || manga.id || ''
+    const seriesId = await this.resolveSeriesId(target)
+    if (!seriesId) return manga
+
+    const data = await this.fetchApi(`/series/${seriesId}/`)
+    if (!data || !data.id) return manga
 
     return {
       ...manga,
       id: String(data.id),
-      description: data.story,
+      title: data.title || manga.title,
+      url: `${this.baseUrl.replace(/\/$/, '')}/series/${data.id}`,
+      description: data.story || manga.description || '',
       author: this.extractName(data.author),
       artist: this.extractName(data.artist || data.author),
-      status: this.extractName(data.status) || manga.status,
-      genres: data.genres?.map((g: any) => this.extractName(g)) || [],
-      coverUrl: data.poster?.medium || data.poster?.thumbnail || manga.coverUrl
+      status: this.normalizeStatus(data.status),
+      genres: Array.isArray(data.genres)
+        ? data.genres.map((g: any) => this.extractName(g)).filter(Boolean)
+        : manga.genres || [],
+      coverUrl:
+        this.normalizeImageUrl(data.poster?.medium || data.poster?.thumbnail) || manga.coverUrl
     }
   }
 
-  async fetchChapters(mangaUrl: string): Promise<Chapter[]> {
-    const slug = mangaUrl.split('/').filter(Boolean).pop()
-    if (!slug) return []
+  async fetchChapters(mangaUrlOrObj: string | Manga): Promise<Chapter[]> {
+    const target =
+      typeof mangaUrlOrObj === 'string'
+        ? mangaUrlOrObj
+        : mangaUrlOrObj?.url || mangaUrlOrObj?.id || ''
 
-    // 0. Priority: if slug is a numeric ID
-    if (/^\d+$/.test(slug)) {
-      return this.fetchChaptersById(slug)
-    }
-
-    // 1. Fallback: Get Series ID from slug
-    const seriesData = await this.fetchApi(`/series/?slug=${slug}`)
-    const series = seriesData?.results?.[0]
-    if (!series) {
-      console.warn(`[MangaSwat] Could not find series for slug: ${slug}`)
+    const seriesId = await this.resolveSeriesId(target)
+    if (!seriesId) {
+      console.warn(`[MangaSwat] Could not resolve series ID for: ${target}`)
       return []
     }
 
-    return this.fetchChaptersById(String(series.id))
+    return this.fetchChaptersById(seriesId)
   }
 
   private async fetchChaptersById(serieId: string): Promise<Chapter[]> {
-    // 2. Get Chapters using serie ID (singular 'serie')
-    const data = await this.fetchApi(`/chapters/?serie=${serieId}&order_by=-order&page_size=500`)
-    if (!data || !data.results) return []
+    const chapters: Chapter[] = []
+    const seenIds = new Set<string>()
+    let nextUrl: string | null = `/chapters/?serie=${serieId}&order_by=-order&page_size=200`
+    let pageCount = 0
+    const maxPages = 25
 
-    return data.results.map((item: any) => ({
-      id: String(item.id),
-      title: item.title || `Chapter ${item.chapter}`,
-      url: `https://appswat.com/chapter/${item.id}`,
-      number: String(item.chapter || item.title || '').match(/[\d.]+/)
-        ? parseFloat(String(item.chapter || item.title || '').match(/[\d.]+/)[0])
-        : 0,
-      date: item.created_at_humanized
-    }))
+    while (nextUrl && pageCount < maxPages) {
+      pageCount++
+      const data = await this.fetchApi(nextUrl)
+      if (!data || !Array.isArray(data.results) || data.results.length === 0) break
+
+      for (const item of data.results) {
+        const chId = String(item.id)
+        if (seenIds.has(chId)) continue
+        seenIds.add(chId)
+
+        const rawNum = String(item.chapter ?? item.title ?? '')
+        const numMatch = rawNum.match(/[\d.]+/)
+        chapters.push({
+          id: chId,
+          title: item.title || `Chapter ${item.chapter}`,
+          url: `${this.baseUrl.replace(/\/$/, '')}/chapter/${item.id}`,
+          number: numMatch ? parseFloat(numMatch[0]) : 0,
+          date: item.created_at_humanized || item.created_at
+        })
+      }
+
+      nextUrl = typeof data.next === 'string' && data.next ? data.next : null
+    }
+
+    return chapters
   }
 
   async fetchPages(chapterUrl: string): Promise<string[]> {
-    const id = chapterUrl.split('/').filter(Boolean).pop()
+    const id = (chapterUrl || '').split('/').filter(Boolean).pop()
     if (!id) return []
 
     const data = await this.fetchApi(`/chapters/${id}/`)
     if (!data) return []
 
-    // 1. Try 'images' field (most common in this API)
-    if (data.images && Array.isArray(data.images)) {
-      return data.images
-        .map((img: any) => img.image || img.url || (typeof img === 'string' ? img : ''))
+    if (Array.isArray(data.images) && data.images.length > 0) {
+      const sorted = [...data.images].sort((a: any, b: any) => {
+        const oa = typeof a?.order === 'number' ? a.order : 0
+        const ob = typeof b?.order === 'number' ? b.order : 0
+        return oa - ob
+      })
+      return sorted
+        .map((img: any) =>
+          this.normalizeImageUrl(img?.image || img?.url || (typeof img === 'string' ? img : ''))
+        )
         .filter(Boolean)
     }
 
-    // 2. Try 'pages' field (alternative)
-    if (data.pages && Array.isArray(data.pages)) {
+    if (Array.isArray(data.pages) && data.pages.length > 0) {
       return data.pages
-        .map((p: any) => p.image || p.url || (typeof p === 'string' ? p : ''))
+        .map((p: any) =>
+          this.normalizeImageUrl(p?.image || p?.url || (typeof p === 'string' ? p : ''))
+        )
         .filter(Boolean)
     }
 
@@ -209,7 +258,9 @@ export const config = {
   name: 'MangaSwat',
   pkg: 'ma.autakimi.extension.ar.mangaswat',
   lang: 'ar',
-  version: '0.0.1',
+  version: '0.0.2',
+  status: 'supported',
+  isFullySupported: true,
   nsfw: 0,
   sources: [
     {

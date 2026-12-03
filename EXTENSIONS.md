@@ -89,7 +89,7 @@ Complete list of all **AutaKimi** Anime and Manga extensions, organized by langu
 | MangaLionz | `ma.autakimi.extension.ar.mangalionz` | 0.0.1 | ✅ Supported | No | https://manga-lionz.org |
 | MangaSid | `ma.autakimi.extension.ar.mangasid` | 0.0.1 | ✅ Supported | No | https://mangasid.com |
 | MangaSpark | `ma.autakimi.extension.ar.mangaspark` | 0.0.1 | ✅ Supported | No | https://manga-spark.net |
-| MangaSwat | `ma.autakimi.extension.ar.mangaswat` | 0.0.1 | ✅ Supported | No | https://appswat.com |
+| MangaSwat | `ma.autakimi.extension.ar.mangaswat` | 0.0.2 | ✅ Supported | No | https://appswat.com |
 | MangaTek | `ma.autakimi.extension.ar.mangatek` | 0.0.1 | ✅ Supported | No | https://mangatek.com |
 | MangaTime | `ma.autakimi.extension.ar.mangatime` | 0.0.1 | ✅ Supported | No | https://mangatime.org |
 | MangaTuk | `ma.autakimi.extension.ar.mangatuk` | 0.0.1 | ✅ Supported | 🔞 Yes | https://mangatuk.com |

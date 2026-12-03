@@ -4,5 +4,17 @@
     "name": "WitAnime",
     "reason": "Cloudflare anti-bot challenge (HTTP 403 cf-mitigated: challenge) on https://witanime.site and https://www.witanime.com",
     "timestamp": "2026-12-02T06:08:00Z"
+  },
+  {
+    "pkg": "ma.autakimi.extension.ar.mangatek",
+    "name": "MangaTek",
+    "reason": "Cloudflare block (HTTP 403 Attention Required! | Cloudflare) on https://mangatek.com and https://api.mangatek.com/api",
+    "timestamp": "2026-12-03T06:06:31Z"
+  },
+  {
+    "pkg": "ma.autakimi.extension.ar.mangalek",
+    "name": "Mangalek",
+    "reason": "Cloudflare / HTTP 403 Forbidden on manga detail, chapter, and search endpoints across https://lekmanga.online and https://mangalik.net",
+    "timestamp": "2026-12-03T06:07:37Z"
   }
 ]
